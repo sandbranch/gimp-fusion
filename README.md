@@ -319,7 +319,7 @@ That is a brief check, not legal advice.
 Test images (downloaded by `tests/images/fetch.py`, SHA-1 checked; the
 pictures in `docs/` are made from them):
 
-- Ageratum bracket: Wikimedia Commons, "Gimp hdr under/normal/over.jpg",
+- Ageratum bracket: Wikimedia Commons, "Gimp hdr under/regular/over.jpg" (Reub2000),
   CC0 (every file page), made for the GIMP wikibook HDR tutorial.
 - MAHLI focus stacks, sols 5020 and 5003, with the onboard merges and
   range maps: NASA/JPL-Caltech/MSSS. JPL: "Unless otherwise noted, images
