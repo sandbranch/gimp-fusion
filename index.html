@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gimp-fusion: exposure fusion, focus stacking and alignment for GIMP 3</title>
+<meta name="description" content="A C plug-in for GIMP 3: Merge Exposures (Mertens, Kautz and Van Reeth 2007), Focus Stack with a depth map, and Align Layers by Content. 8 and 16 bits and float, RGB and gray, any number of layers.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="gimp-fusion: exposure fusion and focus stacking for GIMP 3">
+<meta property="og:description" content="Merge a bracket of exposures, stack a focus series into one sharp layer with a depth map, and line layers up by content. For photographs and for microscopy.">
+<meta property="og:url" content="https://sandbranch.github.io/gimp-fusion/">
+<meta property="og:image" content="https://sandbranch.github.io/gimp-fusion/img/ageratum.png">
+<meta property="og:image:alt" content="Three exposures of ageratum flowers and the merged result, side by side">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="masthead">
+  <nav class="crumbs" aria-label="Site">
+    <span><a href="https://github.com/sandbranch">sandbranch</a> / <a href="https://github.com/sandbranch/gimp-fusion">gimp-fusion</a></span>
+    <span class="navlinks">
+      <a href="#exposures">Exposures</a>
+      <a href="#focus">Focus</a>
+      <a href="#align">Align</a>
+      <a href="#measured">Measured</a>
+      <a href="#download">Download</a>
+      <a href="#lineage">Lineage</a>
+    </span>
+  </nav>
+
+  <h1><span class="pyr" aria-hidden="true"></span>gimp-fusion</h1>
+  <p class="lede">Exposure fusion and focus stacking for GIMP 3, in C, for photographs and
+  for microscopy: 8 and 16 bits and floating point, RGB and gray, any number of layers.</p>
+  <p class="status">Version 0.1.0, released 22 November 2026. GPL-3.0-or-later.
+  <a href="#download"><b>[DOWNLOAD]</b></a> <a href="https://github.com/sandbranch/gimp-fusion"><b>[SOURCE]</b></a></p>
+</header>
+
+<main>
+
+<section class="sums" aria-label="Examples">
+  <figure class="sum sum-exp">
+    <div class="row">
+      <div class="frame" role="img" aria-label="Under exposed frame, 1/50 s"><span>1/50 s</span></div>
+      <b class="op" aria-hidden="true">+</b>
+      <div class="frame" role="img" aria-label="Normal frame, 1/25 s"><span>1/25 s</span></div>
+      <b class="op" aria-hidden="true">+</b>
+      <div class="frame" role="img" aria-label="Over exposed frame, 1/13 s"><span>1/13 s</span></div>
+      <b class="op" aria-hidden="true">=</b>
+      <div class="frame result" role="img" aria-label="The merged result"><span>Merge Exposures</span></div>
+    </div>
+    <figcaption>A bracket of three, merged. Ageratum by Reub2000, Wikimedia Commons, CC0
+    (made for the GIMP wikibook HDR tutorial).</figcaption>
+  </figure>
+
+  <figure class="sum sum-bbbc">
+    <div class="row">
+      <div class="frame" role="img" aria-label="Fluorescence plane z = 8"><span>z 8</span></div>
+      <b class="op" aria-hidden="true">+&#8202;&#8230;&#8202;+</b>
+      <div class="frame" role="img" aria-label="Plane z = 16, the best focus"><span>z 16, best</span></div>
+      <b class="op" aria-hidden="true">+&#8202;&#8230;&#8202;+</b>
+      <div class="frame" role="img" aria-label="Plane z = 24"><span>z 24</span></div>
+      <b class="op" aria-hidden="true">=</b>
+      <div class="frame result" role="img" aria-label="The focus stack of the nine planes"><span>Focus Stack</span></div>
+    </div>
+    <figcaption>Nine planes of a 16-bit fluorescence z-stack (cell nuclei), stacked.
+    BBBC006, Broad Bioimage Benchmark Collection, CC0.</figcaption>
+  </figure>
+</section>
+
+<section id="menu" class="cols">
+  <div>
+    <h2><span class="pyr" aria-hidden="true"></span>Three commands in the Image menu</h2>
+    <p>They sit next to Merge Visible Layers and Align Visible Layers:</p>
+    <dl class="cmds">
+      <dt><a href="#exposures">Image &gt; Merge Exposures...</a></dt>
+      <dd>blends a bracket of exposures into one well exposed layer
+      (Mertens, Kautz and Van Reeth 2007). No HDR image and no camera curve are needed.</dd>
+      <dt><a href="#focus">Image &gt; Focus Stack...</a></dt>
+      <dd>merges layers focused at different depths into one sharp layer,
+      with a depth map if you want one.</dd>
+      <dt><a href="#align">Image &gt; Align Layers by Content...</a></dt>
+      <dd>lines the layers up (shift, scale, rotation) by what they show.
+      Both merges can also align first.</dd>
+    </dl>
+    <p>The result is always a new layer above the topmost of the layers used;
+    the layers themselves stay as they are.</p>
+  </div>
+  <figure class="shot">
+    <img src="img/image-menu.png" width="700" height="680" loading="lazy"
+         alt="GIMP's Image menu with Align Layers by Content, Focus Stack and Merge Exposures below Align Visible Layers">
+  </figure>
+</section>
+
+<section id="exposures">
+  <h2><span class="pyr" aria-hidden="true"></span>Merge Exposures</h2>
+  <div class="cols">
+    <div>
+      <p>Each pixel of each exposure gets a weight from the paper's three
+      quality measures, and the frames are blended in a Laplacian pyramid so
+      that the seams do not show.</p>
+      <ul>
+        <li><b>Weights</b>: contrast (the Laplacian of the gray image),
+        saturation (the spread of R, G and B) and well-exposedness (a Gaussian
+        around 0.5; the paper uses a width of 0.2). 0 switches a measure off;
+        all at 1 is the paper's default.</li>
+        <li><b>Blend in</b> perceptual values, as the paper does, or in linear light.</li>
+        <li><b>Layers</b>: the selected ones if two or more are selected,
+        otherwise all visible ones. Order does not matter.</li>
+        <li><b>Align first</b> and <b>Crop to the common area</b> for
+        frames that do not quite line up.</li>
+        <li><b>Clip to the normal range</b>, or keep the slight overshoot at
+        strong edges in a floating point image.</li>
+      </ul>
+    </div>
+    <figure class="shot narrow">
+      <img src="img/exposures-dialog.png" width="426" height="558" loading="lazy"
+           alt="The Merge Exposures dialog: layers, contrast, saturation and exposure weights, blend space, alignment, pyramid levels, clipping">
+    </figure>
+  </div>
+  <figure class="shot wide">
+    <img src="img/exposures-result.jpg" width="1400" height="900" loading="lazy"
+         alt="GIMP with the three ageratum exposures as layers and the merged layer on top">
+    <figcaption>The bracket as layers 00 to 02; the merged layer on top.</figcaption>
+  </figure>
+</section>
+
+<section id="focus">
+  <h2><span class="pyr" aria-hidden="true"></span>Focus Stack</h2>
+  <div class="cols">
+    <div>
+      <p>For macro photographs and microscope z-stacks: the sharpest parts of
+      every layer, in one layer.</p>
+      <ul>
+        <li><b>Sharpest layer per pixel, blended</b> (default): hard masks
+        blended in a Laplacian pyramid.</li>
+        <li><b>Sharpest detail per scale</b>: at every pyramid level the
+        coefficient with the most local energy (Burt and Kolczynski 1993).
+        Slightly crisper, slightly more prone to noise.</li>
+        <li><b>Weighted by sharpness</b>: smoother and less noisy, a little softer.</li>
+        <li><b>Sharpest layer per pixel, not blended</b>: the layers' own
+        pixel values, unchanged, for measurements.</li>
+        <li><b>Add a depth map</b>: a second, hidden layer under the result,
+        black where the bottom layer was sharpest, white for the top one.</li>
+      </ul>
+      <p>A linear 16-bit microscope image is blended in linear light by default.</p>
+    </div>
+    <figure class="shot narrow">
+      <img src="img/focus-dialog.png" width="426" height="704" loading="lazy"
+           alt="The Focus Stack dialog: method, sharpness measure, noise smoothing, measuring window, blend space, alignment, depth map">
+    </figure>
+  </div>
+  <figure class="shot wide">
+    <img src="img/focus-result.jpg" width="1400" height="900" loading="lazy"
+         alt="GIMP with eight MAHLI focus slices of Martian grains as layers, the focus stack and its depth map on top">
+    <figcaption>A MAHLI focus stack from the Curiosity rover: eight slices, the stack, and
+    the hidden depth map. NASA/JPL-Caltech/MSSS.</figcaption>
+  </figure>
+</section>
+
+<section id="align">
+  <h2><span class="pyr" aria-hidden="true"></span>Align Layers by Content</h2>
+  <div class="cols">
+    <div>
+      <p>Moves the layers so that they line up with the middle one of them:
+      shift, shift and scale, or shift, rotation and scale.</p>
+      <p>"Other exposures" compares local contrast, since brightness and
+      contrast differ between the frames; "Other focus" compares the
+      brightness itself. Each layer is compared with its neighbour towards
+      the middle, so only similar layers (one stop, one focus step apart) are
+      ever compared.</p>
+      <p>The layers are transformed by GIMP, with its interpolation, and keep
+      their size and place. One undo step.</p>
+    </div>
+    <figure class="shot narrow">
+      <img src="img/align-dialog.png" width="426" height="392" loading="lazy"
+           alt="The Align Layers by Content dialog: layers, the transform model, and what the layers differ in">
+    </figure>
+  </div>
+</section>
+
+<section id="measured">
+  <h2><span class="pyr" aria-hidden="true"></span>Measured, not assumed</h2>
+  <p>The core is checked against a numpy port of Tom Mertens' own Matlab
+  code, against OpenCV's MergeMertens, against synthetic scenes with known
+  answers, and on real, freely licensed images. All numbers are from the
+  repository's test output.</p>
+
+  <table class="tally">
+    <tr><th scope="row">Unit tests of the core, also under ASan and UBSan</th><td>64 of 64</td></tr>
+    <tr><th scope="row">Cross-checks: Mertens' code, OpenCV, synthetic truth</th><td>25 of 25</td></tr>
+    <tr><th scope="row">The plug-in in GIMP without a window</th><td>22 + 21 checks</td></tr>
+    <tr><th scope="row">Real images</th><td>13 of 13</td></tr>
+    <tr><th scope="row">The real dialogs on Broadway</th><td>14 of 14</td></tr>
+  </table>
+
+  <ul class="facts">
+    <li>Exposure fusion against Mertens' code: largest difference 3.3e-5 for
+    5 frames of 8 bits.</li>
+    <li>A focus stack of 30 slices of 4 MP takes 254 MB in GIMP: the plug-in
+    streams one layer at a time, so memory is that of a few images, whatever
+    the number of layers.</li>
+  </ul>
+
+  <figure class="plate">
+    <img src="img/mahli-comparison.jpg" width="1200" height="300" loading="lazy"
+         alt="Three crops of Martian sand grains: the sharpest single slice, the gimp-fusion stack, and the rover's onboard merge">
+    <figcaption><span class="tri"><span>sharpest slice</span><span>gimp-fusion</span><span>rover's onboard merge</span></span>
+    Curiosity MAHLI grains, sol 5003. The stack is as sharp as the merge the
+    rover made itself (101 % and 98 % of its Laplacian energy on the two
+    stacks tested; the sharpest single slice has 96 % and 60 %).
+    NASA/JPL-Caltech/MSSS.</figcaption>
+  </figure>
+
+  <figure class="plate">
+    <img src="img/mahli-depth.png" width="1584" height="592" loading="lazy"
+         alt="Two gray depth maps side by side: the one from gimp-fusion and the rover's range map">
+    <figcaption><span class="tri two"><span>gimp-fusion depth map</span><span>rover's range map</span></span>
+    The range map runs in the inverse direction. Our depth maps rank-correlate
+    0.961 and 0.986 with the rover's. NASA/JPL-Caltech/MSSS.</figcaption>
+  </figure>
+
+  <figure class="plate">
+    <img src="img/bbbc006.png" width="1392" height="260" loading="lazy"
+         alt="Four panels of fluorescent cell nuclei: planes z 8, 16 and 24, and the stack">
+    <figcaption><span class="tri four"><span>z 8</span><span>z 16, best</span><span>z 24</span><span>stack</span></span>
+    BBBC006: the stack is at least as sharp as the best plane and correlates
+    0.994 with the plane the dataset calls best focus.</figcaption>
+  </figure>
+</section>
+
+<section id="download">
+  <h2><span class="pyr" aria-hidden="true"></span>Download</h2>
+  <p class="dl">
+    Linux x86_64, version 0.1.0
+    <a href="https://github.com/sandbranch/gimp-fusion/releases/download/v0.1.0/gimp-fusion-0.1.0-linux-x86_64.tar.gz"><b>[TAR.GZ]</b></a>
+    <a href="https://github.com/sandbranch/gimp-fusion/releases/download/v0.1.0/SHA256SUMS"><b>[SHA256SUMS]</b></a>
+    <a href="https://github.com/sandbranch/gimp-fusion/releases/tag/v0.1.0"><b>[RELEASE NOTES]</b></a><br>
+    Source code <a href="https://github.com/sandbranch/gimp-fusion"><b>[GIT]</b></a>
+  </p>
+  <p>Extract it into your home folder and restart GIMP:</p>
+  <pre><code>tar -xzf gimp-fusion-0.1.0-linux-x86_64.tar.gz -C ~</code></pre>
+  <p>That puts the plug-in in <code>~/.config/GIMP/3.2/plug-ins/gimp-fusion/</code>;
+  the <code>INSTALL.txt</code> there says how to uninstall. It was built on
+  Ubuntu 26.04.1 LTS against GIMP 3.2.8 and GEGL 0.4.72, for the native GIMP
+  (not the Flatpak or Snap), and checked only there.</p>
+
+  <h3>Building from source</h3>
+  <p>Needs gimp-3.0 &gt;= 3.0 (tested with 3.2.8), meson, ninja and a C
+  compiler, with OpenMP if you have it. On Debian and Ubuntu:</p>
+  <pre><code>sudo apt install gimp libgimp-3.0-dev meson ninja-build
+meson setup build -Dplugindir=$HOME/.config/GIMP/3.2/plug-ins
+ninja -C build install</code></pre>
+  <p>Restart GIMP after installing. <code>-Dplugin=disabled</code> builds only
+  the core, the <code>fusion-cli</code> command line tool and the unit tests.</p>
+
+  <h3>From scripts</h3>
+  <p>The procedures are <code>plug-in-fusion-merge-exposures</code>,
+  <code>plug-in-fusion-focus-stack</code> and
+  <code>plug-in-fusion-align-layers</code>; the argument names are those of
+  the dialogs.</p>
+
+  <h3>Limits</h3>
+  <ul>
+    <li>Alignment covers shift, scale and rotation, not perspective or lens
+    distortion, and there is no ghost removal for moving objects.</li>
+    <li>The result is a new layer, not an editable filter, and there is no
+    cancel button during the run.</li>
+    <li>No translations yet.</li>
+  </ul>
+  <p>The <a href="https://github.com/sandbranch/gimp-fusion#readme">README</a>
+  has the full list, the methods in detail and the benchmarks.
+  Found a problem? <a href="https://github.com/sandbranch/gimp-fusion/issues">Open an issue</a>.</p>
+</section>
+
+<section id="lineage">
+  <h2><span class="pyr" aria-hidden="true"></span>Lineage</h2>
+  <p>gimp-fusion is a new plug-in, written for GIMP 3. It stands on this work:</p>
+  <ul class="refs">
+    <li><b>T. Mertens, J. Kautz, F. Van Reeth</b>: Exposure Fusion. Pacific
+    Graphics 2007; Computer Graphics Forum 28 (1), 2009.
+    <a href="https://web.archive.org/web/20150220235731/http://research.edm.uhasselt.be/~tmertens/exposure_fusion/">[PAPER PAGE]</a>
+    The exposure fusion here follows the paper and Mertens' own Matlab code
+    <a href="https://github.com/Mericam/exposure-fusion">[CODE]</a>;
+    <code>src/core/pyramid.c</code> carries its BSD-2-Clause notice.</li>
+    <li><b>P. Burt, E. Adelson</b>: The Laplacian Pyramid as a Compact Image
+    Code, 1983. <b>P. Burt, R. Kolczynski</b>: Enhanced image capture through
+    fusion, 1993.</li>
+    <li><b>H. Foroosh, J. Zerubia, M. Berthod</b>: subpixel phase
+    correlation, 2002. <b>S. Benhimane, E. Malis</b>: efficient second-order
+    minimization (ESM), 2004. Both in the alignment.</li>
+    <li><b>C. Hessel</b>: An Implementation of the Exposure Fusion Algorithm,
+    IPOL 8, 2018.</li>
+    <li><b>Enfuse</b>, of <a href="https://sourceforge.net/projects/enblend/">Enblend/Enfuse</a>,
+    the free tool built on Mertens' method, as his paper page notes. The
+    "hard mask" for focus stacks is the one enfuse uses; no enfuse code is used here.</li>
+    <li><b>J.D. Smith's exposure-blend</b>
+    <a href="https://web.archive.org/web/20090422052249/http://tir.astro.utoledo.edu/jdsmith/exposure_blend.php">[PAGE]</a>,
+    the Script-Fu that blended three brackets in GIMP 2 with layer masks. It
+    does not run in GIMP 3; this is not a port of it, but the same wish:
+    brackets merged inside GIMP.</li>
+  </ul>
+
+  <h3>Licences and credits</h3>
+  <p>gimp-fusion is GPL-3.0-or-later. OpenCV is used only as a test
+  reference. The pictures on this page come from the repository's
+  <code>docs/</code> folder and are made from these freely licensed images:</p>
+  <ul>
+    <li>Ageratum bracket: Wikimedia Commons, "Gimp hdr under/regular/over.jpg"
+    by Reub2000, CC0, made for the GIMP wikibook HDR tutorial.</li>
+    <li>MAHLI focus stacks, sols 5020 and 5003, with the onboard merges and
+    range maps: NASA/JPL-Caltech/MSSS
+    (<a href="https://www.jpl.nasa.gov/jpl-image-use-policy">JPL image use policy</a>).</li>
+    <li>BBBC006v1, well A02 site 1, Hoechst channel, z = 8 to 24: Broad
+    Bioimage Benchmark Collection (Ljosa et al., Nature Methods 2012), CC0.</li>
+  </ul>
+</section>
+
+</main>
+
+<footer>
+  <span class="pyr" aria-hidden="true"></span>
+  <a href="https://github.com/sandbranch/gimp-fusion">github.com/sandbranch/gimp-fusion</a>
+  &middot; <a href="https://github.com/sandbranch/gimp-fusion/issues">issues</a>
+  &middot; <a href="https://github.com/sandbranch/gimp-fusion/releases">releases</a>
+  &middot; a <a href="https://github.com/sandbranch">sandbranch</a> plug-in for GIMP 3
+</footer>
+
+</body>
+</html>
